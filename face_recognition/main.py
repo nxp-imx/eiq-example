@@ -69,6 +69,10 @@ if args.input.isdigit():
 else:
     cap_input = args.input
 vid = cv2.VideoCapture(cap_input)
+if (not vid.isOpened()):
+    print("Can't read frame from source file ", args.input)
+    exit(1)
+
 PADDING = 10
 tips = "Press 'a' to add person, 'd' to delete person, 'p' to print database"
 while True:
