@@ -64,7 +64,7 @@ capture = cv2.VideoCapture(cap_input)
 ret, frame = capture.read()
 if (frame is None):
     print("Can't read frame from source file ", args.input)
-    exit(0)
+    exit(1)
 
 detector = HandTracker(PALM_MODEL_PATH, LANDMARK_MODEL_PATH, ANCHORS_PATH, args.delegate, box_shift=0.2, box_enlarge=1.3)
 
