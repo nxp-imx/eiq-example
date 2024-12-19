@@ -38,13 +38,6 @@ def download_all_models(model_dir, vela_dir):
     github_url = 'https://raw.githubusercontent.com/'
 
     #Download gesture models
-    #https://github.com/PINTO0309/PINTO_model_zoo
-    #url = 'https://drive.google.com/uc?export=download&&id=1yjWyXsac5CbGWYuHWYhhnr_9cAwg3uNI'
-    #path = os.path.join(model_dir, 'gesture_models.tar.gz')
-    #download_file('gesture recognition', url, path)
-    #decompress(path, model_dir)
-
-    #Download gesture models
     #https://github.com/terryky/tflite_gles_app
     url = github_url + 'terryky/tflite_gles_app/master/gl2handpose/handpose_model/'
     file_name = 'palm_detection_builtin_256_integer_quant.tflite'
@@ -66,8 +59,8 @@ def download_all_models(model_dir, vela_dir):
     download_file('face recognition', url, path)
 
     #Download object detection model
-    #https://www.tensorflow.org/
-    url = 'https://storage.googleapis.com/tfhub-lite-models/tensorflow/lite-model/ssd_mobilenet_v1/1/metadata/2.tflite'
+    #https://github.com/ARM-software/ML-zoo
+    url = "https://github.com/ARM-software/ML-zoo/raw/master/models/object_detection/ssd_mobilenet_v1/tflite_uint8/ssd_mobilenet_v1.tflite"
     path = os.path.join(model_dir, 'ssd_mobilenet_v1_quant.tflite')
     download_file('object detection', url, path)
 
