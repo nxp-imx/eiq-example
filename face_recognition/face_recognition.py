@@ -30,7 +30,7 @@ class Facenet(object):
         std_adj = np.maximum(std, 1.0/np.sqrt(x.size))
 
         y = np.multiply(np.subtract(x, mean), 1/std_adj)
-        return np.expand_dims(y, axis=0)
+        return np.expand_dims(y, axis=0).astype(np.float32)
 
     def get_embeddings(self, face):
         input_data = self._pre_processing(face)
