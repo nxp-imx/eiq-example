@@ -16,7 +16,7 @@ def download_file(name, url, path, retry=3):
     print("Downloading ", name, " model(s) file(s) from", url)
     while (retry != 0):
         try:
-            req = requests.get(url)
+            req = requests.get(url, verify=False)
             break
         except Exception:
             retry -= 1
