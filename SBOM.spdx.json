@@ -2,23 +2,23 @@
   "SPDXID": "SPDXRef-DOCUMENT",
   "spdxVersion": "SPDX-2.3",
   "creationInfo": {
-    "created": "2025-08-24T08:04:00Z",
+    "created": "2025-11-12T06:50:02Z",
     "creators": [
       "Organization: NXP"
     ],
     "licenseListVersion": "3.20"
   },
-  "name": "eiq-examples-LF_6.12.34_2.1.0",
+  "name": "eiq-examples-LF_6.12.49_2.2.0",
   "dataLicense": "CC0-1.0",
-  "documentNamespace": "https://nxp.com/spdx/40b29e24-2d09-4b2d-9ce1-d732f2d6292a",
+  "documentNamespace": "https://nxp.com/spdx/e26f9d88-c946-42d8-80ee-378665ca1524",
   "packages": [
     {
-      "SPDXID": "SPDXRef-package-40b29e24-2d09-4b2d-9ce1-d732f2d6292a",
+      "SPDXID": "SPDXRef-package-e26f9d88-c946-42d8-80ee-378665ca1524",
       "name": "eiq-examples",
-      "versionInfo": "LF_6.12.34_2.1.0",
+      "versionInfo": "LF_6.12.49_2.2.0",
       "licenseConcluded": "(Apache-2.0)",
       "licenseDeclared": "(Apache-2.0)",
-      "downloadLocation": "https://github.com/nxp-imx/eiq-examples -b lf-6.12.34-2.1.0",
+      "downloadLocation": "https://github.com/nxp-imx/eiq-examples -b lf-6.12.49-2.2.0",
       "originator": "Organization: NXP",
       "supplier": "NOASSERTION",
       "externalRefs": [],
@@ -29,7 +29,7 @@
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
-      "relatedSpdxElement": "SPDXRef-package-40b29e24-2d09-4b2d-9ce1-d732f2d6292a"
+      "relatedSpdxElement": "SPDXRef-package-e26f9d88-c946-42d8-80ee-378665ca1524"
     }
   ]
 }
