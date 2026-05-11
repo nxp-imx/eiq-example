@@ -1,7 +1,7 @@
+#!/usr/bin/env python3
 ## Copyright 2020-2026 NXP
 ## SPDX-License-Identifier: Apache-2.0
 ##
-#!/usr/bin/env python3
 """CPU vs NPU Model Output Comparison Tool
 
 This script automates the workflow of:
@@ -11,37 +11,250 @@ This script automates the workflow of:
 """
 
 import argparse
+import glob
 import os
+import re
 import subprocess
+import struct
 import sys
-import tempfile
-from pathlib import Path
 
 import numpy as np
-from tensorflow.core.example.example_pb2 import Example
 
 # ============================================================================
 # Tensor Parsing and Comparison Functions
 # ============================================================================
 
+DEFAULT_BENCHMARK_TOOL_PATTERN = "/usr/bin/tensorflow-lite*/examples/benchmark_model"
+
+
+def _benchmark_tool_sort_key(path):
+    """Prefer the highest tensorflow-lite version when multiple tools exist."""
+    package_dir = os.path.basename(os.path.dirname(os.path.dirname(path)))
+    match = re.fullmatch(r"tensorflow-lite(?:-([0-9]+(?:\.[0-9]+)*))?", package_dir)
+
+    if not match:
+        return (0, (), package_dir, path)
+
+    version_text = match.group(1)
+    if not version_text:
+        return (1, (), package_dir, path)
+
+    version = tuple(int(part) for part in version_text.split("."))
+    return (2, version, package_dir, path)
+
+
+def resolve_benchmark_tool(path_pattern):
+    """Resolve a benchmark_model path, expanding glob patterns when needed."""
+    if not glob.has_magic(path_pattern):
+        return path_pattern
+
+    matches = [
+        path for path in glob.glob(path_pattern)
+        if os.path.isfile(path) and os.access(path, os.X_OK)
+    ]
+
+    if not matches:
+        return path_pattern
+
+    return max(matches, key=_benchmark_tool_sort_key)
+
+
+def normalize_delegate_options(options):
+    """Allow legacy semicolon separators while benchmark_model expects commas."""
+    if not options:
+        return options
+
+    return options.replace(";", ",")
+
+
+# benchmark_model --output_proto_filepath emits a serialized tf.train.Example.
+def _read_varint(buffer, offset):
+    """Read a protobuf varint starting at the given offset."""
+    value = 0
+    shift = 0
+
+    while True:
+        if offset >= len(buffer):
+            raise ValueError("Truncated protobuf varint")
+
+        byte = buffer[offset]
+        offset += 1
+        value |= (byte & 0x7F) << shift
+
+        if not (byte & 0x80):
+            return value, offset
+
+        shift += 7
+        if shift >= 70:
+            raise ValueError("Invalid protobuf varint")
+
+
+def _read_length_delimited(buffer, offset):
+    """Read a protobuf length-delimited field."""
+    length, offset = _read_varint(buffer, offset)
+    end = offset + length
+
+    if end > len(buffer):
+        raise ValueError("Truncated protobuf length-delimited field")
+
+    return buffer[offset:end], end
+
+
+def _iter_protobuf_fields(buffer):
+    """Yield (field_number, wire_type, value) tuples for a protobuf message."""
+    offset = 0
+
+    while offset < len(buffer):
+        tag, offset = _read_varint(buffer, offset)
+        field_number = tag >> 3
+        wire_type = tag & 0x07
+
+        if wire_type == 0:
+            value, offset = _read_varint(buffer, offset)
+        elif wire_type == 1:
+            end = offset + 8
+            if end > len(buffer):
+                raise ValueError("Truncated protobuf fixed64 field")
+            value = buffer[offset:end]
+            offset = end
+        elif wire_type == 2:
+            value, offset = _read_length_delimited(buffer, offset)
+        elif wire_type == 5:
+            end = offset + 4
+            if end > len(buffer):
+                raise ValueError("Truncated protobuf fixed32 field")
+            value = buffer[offset:end]
+            offset = end
+        else:
+            raise ValueError(f"Unsupported protobuf wire type: {wire_type}")
+
+        yield field_number, wire_type, value
+
+
+def _to_signed_int64(value):
+    """Convert an unsigned protobuf varint to a signed int64 value."""
+    if value >= (1 << 63):
+        value -= (1 << 64)
+    return value
+
+
+def _parse_bytes_list(buffer):
+    """Parse a BytesList message."""
+    values = []
+    for field_number, wire_type, value in _iter_protobuf_fields(buffer):
+        if field_number == 1 and wire_type == 2:
+            values.append(bytes(value))
+
+    return np.array(values)
+
+
+def _parse_float_list(buffer):
+    """Parse a FloatList message."""
+    parts = []
+
+    for field_number, wire_type, value in _iter_protobuf_fields(buffer):
+        if field_number != 1:
+            continue
+
+        if wire_type == 2:
+            if len(value) % 4 != 0:
+                raise ValueError("Packed float_list payload is not 4-byte aligned")
+            parts.append(np.frombuffer(value, dtype="<f4"))
+        elif wire_type == 5:
+            parts.append(np.array([struct.unpack("<f", value)[0]], dtype=np.float32))
+
+    if parts:
+        return np.concatenate(parts).astype(np.float32, copy=False)
+
+    return np.array([], dtype=np.float32)
+
+
+def _parse_packed_int64(buffer):
+    """Parse packed int64 varints from a length-delimited payload."""
+    values = []
+    offset = 0
+
+    while offset < len(buffer):
+        value, offset = _read_varint(buffer, offset)
+        values.append(_to_signed_int64(value))
+
+    return values
+
+
+def _parse_int64_list(buffer):
+    """Parse an Int64List message."""
+    values = []
+
+    for field_number, wire_type, value in _iter_protobuf_fields(buffer):
+        if field_number != 1:
+            continue
+
+        if wire_type == 0:
+            values.append(_to_signed_int64(value))
+        elif wire_type == 2:
+            values.extend(_parse_packed_int64(value))
+
+    return np.array(values, dtype=np.int64)
+
+
+def _parse_feature(buffer):
+    """Parse a Feature message."""
+    kind = None
+    values = np.array([])
+
+    for field_number, wire_type, value in _iter_protobuf_fields(buffer):
+        if wire_type != 2:
+            continue
+
+        if field_number == 1:
+            kind = "bytes_list"
+            values = _parse_bytes_list(value)
+        elif field_number == 2:
+            kind = "float_list"
+            values = _parse_float_list(value)
+        elif field_number == 3:
+            kind = "int64_list"
+            values = _parse_int64_list(value)
+
+    return kind, values
+
+
+def _parse_feature_entry(buffer):
+    """Parse a single map entry from Features.feature."""
+    name = None
+    kind = None
+    values = np.array([])
+
+    for field_number, wire_type, value in _iter_protobuf_fields(buffer):
+        if field_number == 1 and wire_type == 2:
+            name = bytes(value).decode("utf-8")
+        elif field_number == 2 and wire_type == 2:
+            kind, values = _parse_feature(value)
+
+    return name, kind, values
+
+
 def parse_example_file(filepath):
     """Parse a .binpb file and extract tensor features."""
-    example = Example()
-    with open(filepath, "rb") as f:
-        example.ParseFromString(f.read())
-
     tensors = {}
-    for name, feature in example.features.feature.items():
-        kind = feature.WhichOneof("kind")
-        if kind == "float_list":
-            values = np.array(feature.float_list.value, dtype=np.float32)
-        elif kind == "int64_list":
-            values = np.array(feature.int64_list.value, dtype=np.int64)
-        elif kind == "bytes_list":
-            values = np.array([b for b in feature.bytes_list.value])
-        else:
-            values = np.array([])
-        tensors[name] = {"kind": kind, "values": values}
+
+    with open(filepath, "rb") as f:
+        example_buffer = memoryview(f.read())
+
+    try:
+        for field_number, wire_type, value in _iter_protobuf_fields(example_buffer):
+            if field_number != 1 or wire_type != 2:
+                continue
+
+            for subfield_number, sub_wire_type, subvalue in _iter_protobuf_fields(value):
+                if subfield_number != 1 or sub_wire_type != 2:
+                    continue
+
+                name, kind, values = _parse_feature_entry(subvalue)
+                if name is not None:
+                    tensors[name] = {"kind": kind, "values": values}
+    except ValueError as exc:
+        raise ValueError(f"Failed to parse '{filepath}' as benchmark output Example: {exc}") from exc
 
     return tensors
 
@@ -191,6 +404,30 @@ def compare_tensors(cpu_file, npu_file, mismatch_threshold=1e-5):
 
     if not common_names:
         print("Error: No common tensors found between CPU and NPU outputs!")
+
+        cpu_numeric = [
+            (name, tensor) for name, tensor in cpu_tensors.items()
+            if tensor["kind"] != "bytes_list"
+        ]
+        npu_numeric = [
+            (name, tensor) for name, tensor in npu_tensors.items()
+            if tensor["kind"] != "bytes_list"
+        ]
+
+        if len(cpu_numeric) == 1 and len(npu_numeric) == 1:
+            cpu_name, cpu_tensor = cpu_numeric[0]
+            npu_name, npu_tensor = npu_numeric[0]
+
+            if (cpu_tensor["kind"] == npu_tensor["kind"]
+                    and cpu_tensor["values"].shape == npu_tensor["values"].shape):
+                print(
+                    "\nHint: Each file contains a single comparable tensor with "
+                    "matching kind and shape, but the tensor names differ:"
+                )
+                print(f"  CPU tensor: {cpu_name}")
+                print(f"  NPU tensor: {npu_name}")
+                print("  Use the matching original/converted model pair, or extend "
+                      "the script to compare tensors by position instead of name.")
         return None
 
     print(f"\nComparing {len(common_names)} common tensor(s)...")
@@ -229,6 +466,11 @@ def compare_tensors(cpu_file, npu_file, mismatch_threshold=1e-5):
         metrics = compute_metrics(cpu_flat, npu_flat, mismatch_threshold)
         all_metrics[name] = metrics
         print_metrics(name, metrics)
+
+    if not all_metrics:
+        print("\nError: No comparable numeric tensors remained after filtering by "
+              "name, type, and shape.")
+        return None
 
     print_summary(all_metrics)
     return all_metrics
@@ -343,7 +585,7 @@ class Config:
 
     def __init__(self, args):
         # Benchmark tool path
-        self.benchmark_tool = args.benchmark_tool
+        self.benchmark_tool = resolve_benchmark_tool(args.benchmark_tool)
 
         # Model paths
         self.cpu_model = args.cpu_model
@@ -351,7 +593,7 @@ class Config:
 
         # Delegate configuration
         self.delegate_path = args.delegate_path
-        self.delegate_options = args.delegate_options
+        self.delegate_options = normalize_delegate_options(args.delegate_options)
 
         # Input configuration
         self.input_layer = args.input_layer
@@ -492,8 +734,11 @@ def main():
     tool_group = parser.add_argument_group("Benchmark Tool Configuration")
     tool_group.add_argument(
         "--benchmark_tool",
-        default="/usr/bin/tensorflow-lite-2.18.0/examples/benchmark_model",
-        help="Path to benchmark_model executable"
+        default=DEFAULT_BENCHMARK_TOOL_PATTERN,
+        help=(
+            "Path or glob pattern for benchmark_model "
+            f"(default: auto-detect from {DEFAULT_BENCHMARK_TOOL_PATTERN})"
+        )
     )
     tool_group.add_argument(
         "--delegate_path",
@@ -502,7 +747,11 @@ def main():
     )
     tool_group.add_argument(
         "--delegate_options",
-        help="Additional delegate options (key1:value1;key2:value2)"
+        help=(
+            "Additional delegate options "
+            "(comma-separated key:value pairs, e.g. key1:value1,key2:value2; "
+            "semicolons are also accepted)"
+        )
     )
 
     # Input configuration
@@ -615,4 +864,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
