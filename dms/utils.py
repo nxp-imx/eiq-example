@@ -13,7 +13,7 @@ def get_face_angle(rotation_vector, translation_vector):
     pose_mat = cv2.hconcat((rotation_mat, translation_vector))
     _, _, _, _, _, _, euler_angle = cv2.decomposeProjectionMatrix(pose_mat)
 
-    pitch, yaw, roll = [math.radians(_) for _ in euler_angle]
+    pitch, yaw, roll = np.radians(euler_angle).flatten()
 
     pitch = math.degrees(math.asin(math.sin(pitch)))
     roll = -math.degrees(math.asin(math.sin(roll)))
