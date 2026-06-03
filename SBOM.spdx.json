@@ -2,26 +2,112 @@
   "SPDXID": "SPDXRef-DOCUMENT",
   "spdxVersion": "SPDX-2.3",
   "creationInfo": {
-    "created": "2025-08-24T08:04:00Z",
+    "created": "2026-06-02T02:38:55Z",
     "creators": [
       "Organization: NXP"
     ],
-    "licenseListVersion": "3.20"
+    "licenseListVersion": "3.26"
   },
-  "name": "eiq-examples-LF_6.12.34_2.1.0",
+  "name": "eiq-examples-lf-6.18.20-2.0.0",
   "dataLicense": "CC0-1.0",
-  "documentNamespace": "https://nxp.com/spdx/40b29e24-2d09-4b2d-9ce1-d732f2d6292a",
+  "documentNamespace": "https://nxp.com/spdx/639c90d1-efd0-4f09-99a5-251e2a9db729",
   "packages": [
     {
-      "SPDXID": "SPDXRef-package-40b29e24-2d09-4b2d-9ce1-d732f2d6292a",
+      "SPDXID": "SPDXRef-package-639c90d1-efd0-4f09-99a5-251e2a9db729",
       "name": "eiq-examples",
-      "versionInfo": "LF_6.12.34_2.1.0",
-      "licenseConcluded": "(Apache-2.0)",
-      "licenseDeclared": "(Apache-2.0)",
-      "downloadLocation": "https://github.com/nxp-imx/eiq-examples -b lf-6.12.34-2.1.0",
+      "versionInfo": "lf-6.18.20-2.0.0",
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "downloadLocation": "https://github.com/nxp-imx/eiq-examples -b lf-6.18.20-2.0.0",
       "originator": "Organization: NXP",
       "supplier": "NOASSERTION",
       "externalRefs": [],
+      "filesAnalyzed": false
+    },
+    {
+      "SPDXID": "SPDXRef-package-639c90d1-efd0-4f09-99a5-251e2a9db729---700c1de2-54fe-4c76-9d84-da976cd6e6bb",
+      "name": "hes-tracking",
+      "versionInfo": "1.0.9",
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "homepage": "https://github.com/hesMarketing/hes-track#readme",
+      "downloadLocation": "NOASSERTION",
+      "originator": "Organization: hes-tracking",
+      "supplier": "NOASSERTION",
+      "externalRefs": [],
+      "filesAnalyzed": false
+    },
+    {
+      "SPDXID": "SPDXRef-package-639c90d1-efd0-4f09-99a5-251e2a9db729---d4dfd2f8-f0cf-4dc1-a2c5-6e0a8f0c6faa",
+      "name": "Mesa",
+      "versionInfo": "25.1.6",
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "homepage": "https://mesa3d.org/",
+      "downloadLocation": "NOASSERTION",
+      "originator": "Organization: opensuse",
+      "supplier": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "SECURITY",
+          "referenceLocator": "cpe:2.3:a:mesa3d:mesa:25.1.6:*:*:*:*:*:*:*",
+          "referenceType": "cpe23Type"
+        },
+        {
+          "referenceCategory": "OTHER",
+          "referenceLocator": "df1830bf-68d3-4f81-8e8e-a64a05334df8",
+          "referenceType": "BlackDuck-ComponentOrigin"
+        },
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:rpm/opensuse/mesa@25.1.6-420.0.2.1.sr20250801?arch=i586",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false
+    },
+    {
+      "SPDXID": "SPDXRef-package-639c90d1-efd0-4f09-99a5-251e2a9db729---a45d84a0-8250-4cc9-9b4c-cbcb41d9c7b7",
+      "name": "TensorFlow",
+      "versionInfo": "2.18.0",
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "homepage": "http://tensorflow.org",
+      "downloadLocation": "NOASSERTION",
+      "originator": "Organization: tensorflow",
+      "supplier": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "SECURITY",
+          "referenceLocator": "cpe:2.3:a:google:tensorflow:2.18.0:*:*:*:*:*:*:*",
+          "referenceType": "cpe23Type"
+        },
+        {
+          "referenceCategory": "SECURITY",
+          "referenceLocator": "cpe:2.3:a:google:tensorflow:2.18.0:*:*:*:-:*:*:*",
+          "referenceType": "cpe23Type"
+        },
+        {
+          "referenceCategory": "SECURITY",
+          "referenceLocator": "cpe:2.3:a:pypi_package:tensorflow:2.18.0:*:*:*:*:*:*:*",
+          "referenceType": "cpe23Type"
+        },
+        {
+          "referenceCategory": "SECURITY",
+          "referenceLocator": "cpe:2.3:a:tensorflow:tensorflow:2.18.0:*:*:*:*:*:*:*",
+          "referenceType": "cpe23Type"
+        },
+        {
+          "referenceCategory": "OTHER",
+          "referenceLocator": "e1f6efc6-b6ca-43f3-bc18-122cba23302f",
+          "referenceType": "BlackDuck-ComponentOrigin"
+        },
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:github/tensorflow/tensorflow@v2.18.0",
+          "referenceType": "purl"
+        }
+      ],
       "filesAnalyzed": false
     }
   ],
@@ -29,7 +115,22 @@
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
-      "relatedSpdxElement": "SPDXRef-package-40b29e24-2d09-4b2d-9ce1-d732f2d6292a"
+      "relatedSpdxElement": "SPDXRef-package-639c90d1-efd0-4f09-99a5-251e2a9db729"
+    },
+    {
+      "spdxElementId": "SPDXRef-package-639c90d1-efd0-4f09-99a5-251e2a9db729",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-package-639c90d1-efd0-4f09-99a5-251e2a9db729---700c1de2-54fe-4c76-9d84-da976cd6e6bb"
+    },
+    {
+      "spdxElementId": "SPDXRef-package-639c90d1-efd0-4f09-99a5-251e2a9db729",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-package-639c90d1-efd0-4f09-99a5-251e2a9db729---a45d84a0-8250-4cc9-9b4c-cbcb41d9c7b7"
+    },
+    {
+      "spdxElementId": "SPDXRef-package-639c90d1-efd0-4f09-99a5-251e2a9db729",
+      "relationshipType": "DYNAMIC_LINK",
+      "relatedSpdxElement": "SPDXRef-package-639c90d1-efd0-4f09-99a5-251e2a9db729---d4dfd2f8-f0cf-4dc1-a2c5-6e0a8f0c6faa"
     }
   ]
 }
