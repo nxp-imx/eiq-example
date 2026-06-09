@@ -163,6 +163,7 @@ class ProfilingParser:
         self.log_file = log_file
         self.tick_hz = tick_hz
         self.dump_stats: List[Tuple[str, Dict[str, Dict[str, Optional[int]]]]] = []
+        self.truncated_dumps: List[str] = []
 
     @staticmethod
     def _create_kernel_stats():
@@ -190,11 +191,29 @@ class ProfilingParser:
         with open(self.log_file, "r") as f:
             content = f.read()
 
-        dump_sections = re.findall(
+        # Match complete dumps (with END marker)
+        complete_sections = re.findall(
             r"############### BEGIN - PROFILING DUMP ###############.*?###############  END - PROFILING DUMP ###############",
             content,
             re.DOTALL,
         )
+
+        # Match truncated dumps (BEGIN without END) - can happen when
+        # firmware hits an unsupported event and aborts the dump.
+        truncated_sections = []
+        for m in re.finditer(
+            r"############### BEGIN - PROFILING DUMP ###############(.*?)(?=############### BEGIN - PROFILING DUMP ###############|$)",
+            content,
+            re.DOTALL,
+        ):
+            body = m.group(1)
+            if "###############  END - PROFILING DUMP ###############" not in body:
+                truncated_sections.append(body)
+
+        if truncated_sections:
+            print(f"NOTE: {len(truncated_sections)} profiling dump(s) are missing the END marker, parsing available data.\n")
+
+        dump_sections = complete_sections + truncated_sections
 
         if not dump_sections:
             print("No profiling dumps found!")
@@ -204,6 +223,9 @@ class ProfilingParser:
 
         for idx, section in enumerate(dump_sections, start=1):
             dump_name = f"Dump {idx}"
+            is_truncated = any(section is s for s in truncated_sections)
+            if is_truncated:
+                self.truncated_dumps.append(dump_name)
             print(f"--- Parsing {dump_name} ---")
             stats = self._parse_dump_section(section)
             self.dump_stats.append((dump_name, stats))
@@ -311,6 +333,9 @@ class ProfilingParser:
 
     def _parse_event_block(self, block: str) -> Optional[ProfilingEvent]:
         """Parse a single event block."""
+        if "ERROR: unsupported event" in block:
+            return None
+
         type_match = re.search(r"Type:\s*0x([0-9A-Fa-f]+)", block)
         data_match = re.search(r"Data:\s*(0x[0-9A-Fa-f]+\s+0x[0-9A-Fa-f]+)", block)
         time_match = re.search(r"Absolute time:\s*(\d+)", block)
@@ -360,6 +385,10 @@ class ProfilingParser:
         """Print per-dump summaries."""
         for dump_name, dump_stats in self.dump_stats:
             self._print_summary(dump_stats, f"{dump_name.upper()} KERNEL EXECUTION SUMMARY")
+
+        if self.truncated_dumps:
+            names = ", ".join(self.truncated_dumps)
+            print(f"\nWARNING: {names} - profiling data is incomplete (missing END marker). Results may be partial.")
 
     def _print_summary(self, kernel_stats, title: str):
         """Print summary statistics for a single stats map."""
