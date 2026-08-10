@@ -6,8 +6,21 @@
 #
 # Neutron Profiling Log Parser
 #
-# This script parses the PROFILING DUMP output from Neutron firmware.
-# It interprets event traces and calculates timing information for kernel executions.
+# This script parses profiling output emitted by Neutron firmware / delegate.
+#
+# Two log formats are supported:
+#   1) KERNEL TIMING TABLE format (current):
+#        ############# BEGIN - KERNEL TIMING TABLE ###########
+#        |   Index  | Kernel Kind |    Cycle Count    |
+#        |--------------------------------------------|
+#        |     0    |     41      |         6281      |
+#        ...
+#        #############  END - KERNEL TIMING TABLE ###########
+#      Each row is one kernel execution; "Kernel Kind" is the kernel ID and
+#      "Cycle Count" is the number of ticks that execution took.
+#
+#   2) PROFILING DUMP / <EVENT> format (legacy): kept for backward
+#      compatibility with older firmware logs.
 #
 # Usage:
 #     python neutron_profiling_parser.py <profiling_log_file> [--frequency 1GHz]
@@ -142,7 +155,7 @@ class KernelKind:
 
 
 class ProfilingEvent:
-    """Represents a single profiling event."""
+    """Represents a single profiling event (legacy EVENT format)."""
 
     def __init__(self, event_type: int, data: Optional[List[int]] = None, timestamp: Optional[int] = None):
         self.event_type = event_type
@@ -174,7 +187,7 @@ class ProfilingParser:
             "max_ticks": 0,
         })
 
-    def _ticks_to_us(self, ticks: int) -> float:
+    def _ticks_to_us(self, ticks: float) -> float:
         """Convert timestamp ticks to microseconds."""
         return ticks * 1_000_000.0 / self.tick_hz
 
@@ -184,13 +197,100 @@ class ProfilingParser:
         return f"{value:.3f}"
 
     def parse(self):
-        """Parse the profiling log file."""
+        """Parse the profiling log file, auto-detecting the log format."""
         print(f"Parsing {self.log_file}...")
         print(f"Timestamp frequency: {self.tick_hz:.0f} Hz")
 
         with open(self.log_file, "r") as f:
             content = f.read()
 
+        # Prefer the current KERNEL TIMING TABLE format; fall back to the
+        # legacy PROFILING DUMP / EVENT format when no table is present.
+        if "KERNEL TIMING TABLE" in content:
+            self._parse_timing_tables(content)
+        else:
+            self._parse_event_dumps(content)
+
+    # ------------------------------------------------------------------
+    # Current format: KERNEL TIMING TABLE
+    # ------------------------------------------------------------------
+    def _parse_timing_tables(self, content: str):
+        begin_marker = "BEGIN - KERNEL TIMING TABLE"
+        end_marker = "END - KERNEL TIMING TABLE"
+
+        sections: List[Tuple[str, bool]] = []  # (body, is_truncated)
+        for m in re.finditer(
+            r"#+\s*BEGIN - KERNEL TIMING TABLE\s*#+(.*?)(?=#+\s*BEGIN - KERNEL TIMING TABLE\s*#+|$)",
+            content,
+            re.DOTALL,
+        ):
+            body = m.group(1)
+            is_truncated = end_marker not in body
+            # Trim everything after the END marker if present.
+            if not is_truncated:
+                body = body.split(end_marker, 1)[0]
+            sections.append((body, is_truncated))
+
+        if not sections:
+            print("No profiling dumps found!")
+            return
+
+        truncated_count = sum(1 for _, t in sections if t)
+        if truncated_count:
+            print(f"NOTE: {truncated_count} timing table(s) are missing the END marker, parsing available data.\n")
+
+        print(f"Found {len(sections)} profiling dump(s)\n")
+
+        for idx, (body, is_truncated) in enumerate(sections, start=1):
+            dump_name = f"Dump {idx}"
+            if is_truncated:
+                self.truncated_dumps.append(dump_name)
+            print(f"--- Parsing {dump_name} ---")
+            stats = self._parse_timing_table_body(body)
+            self.dump_stats.append((dump_name, stats))
+            print()
+
+    def _parse_timing_table_body(self, body: str):
+        """Parse the rows of a single KERNEL TIMING TABLE section."""
+        dump_stats = self._create_kernel_stats()
+        kernel_execution_count = 0
+        malformed_rows = 0
+
+        # A valid data row looks like:  |   0    |     41      |     6281      |
+        # We deliberately require exactly three integer columns so that
+        # header/separator lines and interleaved log noise are skipped.
+        row_re = re.compile(r"^\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*$")
+
+        for line in body.splitlines():
+            m = row_re.match(line)
+            if not m:
+                # Count lines that look like a data row but are broken
+                # (e.g. interleaved delegate output split a row in half).
+                if line.count("|") >= 2 and re.search(r"\|\s*\d+\s*\|", line):
+                    malformed_rows += 1
+                continue
+
+            index = int(m.group(1))
+            kernel_id = int(m.group(2))
+            cycle_count = int(m.group(3))
+
+            display_name = KernelKind.get_display_name(kernel_id)
+            self._record_kernel_execution(dump_stats, display_name, cycle_count)
+            print(f"  [{index}] {display_name} (id {kernel_id}): "
+                  f"{self._format_us(self._ticks_to_us(cycle_count))} us "
+                  f"({cycle_count} cycles)")
+            kernel_execution_count += 1
+
+        if malformed_rows:
+            print(f"NOTE: skipped {malformed_rows} malformed/interleaved row(s).")
+        print(f"Kernel executions: {kernel_execution_count}")
+
+        return dump_stats
+
+    # ------------------------------------------------------------------
+    # Legacy format: PROFILING DUMP / <EVENT>
+    # ------------------------------------------------------------------
+    def _parse_event_dumps(self, content: str):
         # Match complete dumps (with END marker)
         complete_sections = re.findall(
             r"############### BEGIN - PROFILING DUMP ###############.*?###############  END - PROFILING DUMP ###############",
@@ -198,8 +298,6 @@ class ProfilingParser:
             re.DOTALL,
         )
 
-        # Match truncated dumps (BEGIN without END) - can happen when
-        # firmware hits an unsupported event and aborts the dump.
         truncated_sections = []
         for m in re.finditer(
             r"############### BEGIN - PROFILING DUMP ###############(.*?)(?=############### BEGIN - PROFILING DUMP ###############|$)",
@@ -232,7 +330,7 @@ class ProfilingParser:
             print()
 
     def _parse_dump_section(self, section: str):
-        """Parse a single profiling dump section."""
+        """Parse a single profiling dump section (legacy EVENT format)."""
         events: List[ProfilingEvent] = []
         active_call: Optional[Tuple[int, int]] = None
         dump_stats = self._create_kernel_stats()
@@ -298,8 +396,6 @@ class ProfilingParser:
                 i += 2
                 continue
 
-            # LOADTILE can emit an orphan CALLARGS-looking end event after pinstr
-            # has already advanced to the first instruction in the next tile.
             callargs_end_count += 1
             if active_call is None:
                 orphan_end_events += 1
@@ -400,7 +496,7 @@ class ProfilingParser:
         total_count = sum(stats["count"] for stats in kernel_stats.values())
 
         if total_count == 0:
-            print("\nNo CALLARGS kernel executions found.")
+            print("\nNo kernel executions found.")
             return
 
         sorted_kernels = sorted(
@@ -461,7 +557,7 @@ def parse_args(argv: List[str]) -> argparse.Namespace:
         "--frequency",
         default="1GHz",
         type=parse_frequency_hz,
-        help="Tick frequency used by Absolute time fields, for example 1GHz or 800MHz (default: 1GHz)",
+        help="Tick frequency used by Cycle Count / Absolute time fields, for example 1GHz or 800MHz (default: 1GHz)",
     )
     return parser.parse_args(argv)
 
